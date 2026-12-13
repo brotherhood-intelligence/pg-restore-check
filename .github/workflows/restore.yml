@@ -1,0 +1,28 @@
+name: Restore checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore synthetic backups
+        run: |
+          set -euo pipefail
+          python3 pg_restore_check.py examples/pass.sql | tee pass.log
+          grep -Fx 'Restore: passed' pass.log
+          grep -Fx 'Cleanup: passed' pass.log
+          status=0
+          python3 pg_restore_check.py examples/fail.sql >fail.log || status=$?
+          test "$status" = 1
+          grep -Fx 'Restore: failed' fail.log
+          grep -Fx 'Cleanup: passed' fail.log
+          test -z "$(docker ps -aq --filter name=pg-restore-check-)"
+      - name: Check missing Docker error
+        run: |
+          status=0
+          PATH=/nonexistent /usr/bin/python3 pg_restore_check.py examples/pass.sql 2>missing.log || status=$?
+          test "$status" = 2
+          grep -F 'Docker CLI is required' missing.log
